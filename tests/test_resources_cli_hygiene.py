@@ -281,7 +281,7 @@ class HygieneTests(unittest.TestCase):
         self.assertIn("environment:", text)
         self.assertIn("name: pypi", text)
         self.assertIn("id-token: write", text)
-        self.assertIn("pypa/gh-action-pypi-publish@release/v1", text)
+        self.assertRegex(text, r"pypa/gh-action-pypi-publish@[0-9a-f]{40}\b")
 
     def test_ci_matrix_and_dist_check(self):
         with open(os.path.join(ROOT, ".github", "workflows", "ci.yml"), "r", encoding="utf-8") as handle:

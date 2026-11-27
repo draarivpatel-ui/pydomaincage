@@ -7,6 +7,10 @@ upgrade to the newest release rather than relying on long-term support branches.
 
 ## Reporting a vulnerability
 
+Report suspected vulnerabilities privately through GitHub Security Advisories:
+
+https://github.com/draarivpatel-ui/pydomaincage/security/advisories/new
+
 Please report suspected vulnerabilities privately through the repository
 security advisory interface when available. If that interface is unavailable,
 open a minimal public issue asking for a private contact path and do not include
