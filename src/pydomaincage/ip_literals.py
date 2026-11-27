@@ -103,7 +103,9 @@ def parse_ipv6_literal(input_value: str) -> Optional[dict]:
         address = ipaddress.IPv6Address(text)
     except (ipaddress.AddressValueError, ValueError):
         return None
-    return {"version": 6, "canonical": address.compressed, "integer": int(address), "forms": ("ipv4-mapped",) if address.ipv4_mapped is not None else ()}
+    mapped = address.ipv4_mapped
+    canonical = "::ffff:" + str(mapped) if mapped is not None else address.compressed
+    return {"version": 6, "canonical": canonical, "integer": int(address), "forms": ("ipv4-mapped",) if mapped is not None else ()}
 
 
 def detect_ip_literal(input_value: str) -> IpLiteralInfo:
