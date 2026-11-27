@@ -141,7 +141,7 @@ def _sni_command(args: Any) -> int:
 
 
 def _wildcard_command(args: Any) -> int:
-    matched = match_tls_wildcard(args.pattern, args.hostname)
+    matched = match_tls_wildcard(args.pattern, args.hostname, args.policy)
     payload = {"match": matched, "pattern": args.pattern, "hostname": args.hostname}
     if args.json:
         _json_print(payload)

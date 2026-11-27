@@ -1,23 +1,31 @@
 """RFC 6125 and RFC 9525 style TLS wildcard and safe allowlist matching."""
 from __future__ import annotations
 
-from typing import Any, Iterable, Tuple
+from typing import Any, Iterable
 
+from ._input import coerce_text, collect_bounded
 from .domain import normalize_domain
 from .errors import ERROR_CODES as ERROR
 from .errors import DomainCageError
-from .policy import STRICT_POLICY
+from .policy import STRICT_POLICY, resolve_policy
 from .suffix import allowlist_pattern_match, one_label_wildcard_match
 
-_MATCH_POLICY = STRICT_POLICY.replace(
-    block_special_use=False,
-    block_metadata=False,
-    block_confusables=False,
-    block_mixed_script=False,
-    block_whole_script_confusable=False,
-    block_joiner_abuse=False,
-    enforce_allowlist=False,
-)
+_WILDCARD_MAX_BYTES = 1024
+_WILDCARD_MAX_CHARS = 260
+
+
+def _match_policy(policy: Any = None):
+    resolved = STRICT_POLICY if policy is None else resolve_policy(policy)
+    return resolved.replace(
+        block_special_use=False,
+        block_metadata=False,
+        block_confusables=False,
+        block_mixed_script=False,
+        block_whole_script_confusable=False,
+        block_joiner_abuse=False,
+        enforce_allowlist=False,
+    )
+
 
 _COMMON_CCTLD_SECOND_LEVELS = frozenset({
     "ac", "co", "com", "edu", "go", "gov", "mil", "ne", "net", "nic", "or", "org",
@@ -40,8 +48,8 @@ _KNOWN_PUBLIC_SUFFIXES = frozenset({
 })
 
 
-def _normalize_for_match(value: Any) -> str:
-    return normalize_domain(value, _MATCH_POLICY)
+def _normalize_for_match(value: Any, policy: Any = None) -> str:
+    return normalize_domain(value, _match_policy(policy))
 
 
 def _is_public_suffix_parent(parent: str) -> bool:
@@ -55,16 +63,12 @@ def _is_public_suffix_parent(parent: str) -> bool:
     return False
 
 
-def validate_tls_wildcard_pattern(pattern: Any) -> str:
+def validate_tls_wildcard_pattern(pattern: Any, policy: Any = None) -> str:
     """Validate and normalize a strict star-dot TLS wildcard pattern."""
 
-    if type(pattern) is str:
-        text = pattern
-    elif isinstance(pattern, (bytes, bytearray, memoryview)):
-        text = bytes(pattern).decode("utf-8", "strict")
-    else:
-        raise DomainCageError(ERROR["INVALID_INPUT"], "wildcard pattern must be text or bytes")
-    if len(text) > 260:
+    resolved = _match_policy(policy)
+    text = coerce_text(pattern, min(_WILDCARD_MAX_BYTES, resolved.max_input_bytes), "wildcard pattern")
+    if len(text) > _WILDCARD_MAX_CHARS:
         raise DomainCageError(ERROR["INPUT_TOO_LARGE"], "wildcard pattern exceeds the input cap")
     if not text.startswith("*."):
         raise DomainCageError(ERROR["WILDCARD_INVALID"], "TLS wildcard must be the complete leftmost star label")
@@ -76,7 +80,7 @@ def validate_tls_wildcard_pattern(pattern: Any) -> str:
     if parent_text.startswith("xn--*") or "xn--*" in parent_text:
         raise DomainCageError(ERROR["WILDCARD_INVALID"], "IDNA partial wildcard forms are forbidden")
     try:
-        parent = _normalize_for_match(parent_text)
+        parent = _normalize_for_match(parent_text, resolved)
     except Exception as error:
         if isinstance(error, DomainCageError):
             raise DomainCageError(ERROR["WILDCARD_INVALID"], "TLS wildcard parent suffix is not a valid hostname", details={"cause": error.code})
@@ -89,11 +93,12 @@ def validate_tls_wildcard_pattern(pattern: Any) -> str:
     return "*." + parent
 
 
-def match_tls_wildcard(pattern: Any, hostname: Any) -> bool:
+def match_tls_wildcard(pattern: Any, hostname: Any, policy: Any = None) -> bool:
     """Return whether a validated TLS wildcard matches exactly one label."""
 
-    normalized_pattern = validate_tls_wildcard_pattern(pattern)
-    host = _normalize_for_match(hostname)
+    resolved = _match_policy(policy)
+    normalized_pattern = validate_tls_wildcard_pattern(pattern, resolved)
+    host = _normalize_for_match(hostname, resolved)
     return one_label_wildcard_match(host, normalized_pattern)
 
 
@@ -106,29 +111,34 @@ def matches_allowlist(hostname: Any, patterns: Iterable[str], policy: Any = None
     ``example.com``.
     """
 
-    resolved = _MATCH_POLICY if policy is None else policy
+    resolved = _match_policy(policy)
     host = normalize_domain(hostname, resolved)
     if isinstance(patterns, str):
         items = (patterns,)
     else:
-        items = tuple(patterns)
+        try:
+            iterator = iter(patterns)
+        except TypeError:
+            raise DomainCageError(ERROR["INVALID_INPUT"], "allowlist patterns must be a string or bounded iterable of strings")
+        items, exceeded = collect_bounded(iterator, 1024)
+        if exceeded:
+            raise DomainCageError(ERROR["RESOURCE_LIMIT"], "allowlist exceeds the entry cap", details={"limit": 1024, "actual": "more than 1024"})
     if len(items) > 1024:
         raise DomainCageError(ERROR["RESOURCE_LIMIT"], "allowlist exceeds the entry cap")
     for pattern in items:
         if type(pattern) is not str or not pattern or len(pattern) > 260:
             raise DomainCageError(ERROR["ALLOWLIST_INVALID"], "allowlist entries must be non-empty bounded strings")
         if "*" in pattern:
-            validate_tls_wildcard_pattern(pattern)
-            normalized_pattern = validate_tls_wildcard_pattern(pattern)
+            normalized_pattern = validate_tls_wildcard_pattern(pattern, resolved)
         elif pattern.startswith("."):
             suffix_text = pattern[1:]
             if not suffix_text:
                 raise DomainCageError(ERROR["ALLOWLIST_INVALID"], "leading-dot allowlist suffix is empty")
-            normalized_pattern = "." + _normalize_for_match(suffix_text)
+            normalized_pattern = "." + _normalize_for_match(suffix_text, resolved)
         else:
             if "*" in pattern:
                 raise DomainCageError(ERROR["ALLOWLIST_INVALID"], "partial-label allowlist wildcards are forbidden")
-            normalized_pattern = _normalize_for_match(pattern)
+            normalized_pattern = _normalize_for_match(pattern, resolved)
         if allowlist_pattern_match(host, normalized_pattern):
             return True
     return False

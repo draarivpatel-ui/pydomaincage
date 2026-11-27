@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from typing import Any, Iterable, Mapping, Optional, Tuple
 
 from ._immutable import harden_frozen_dataclass
+from ._input import collect_bounded
 from .errors import ERROR_CODES as ERROR
 from .errors import DomainCageError
 
@@ -61,9 +62,12 @@ def _copy_names(value: Iterable[str], name: str, max_entries: int, max_bytes: in
         raw_items = (value,)
     else:
         try:
-            raw_items = tuple(value)
+            iterator = iter(value)
         except TypeError:
             raise _invalid_policy(name + " must be an iterable of strings", name)
+        raw_items, exceeded = collect_bounded(iterator, max_entries)
+        if exceeded:
+            raise _invalid_policy(name + " exceeds the entry cap", name)
     if len(raw_items) > max_entries:
         raise _invalid_policy(name + " exceeds the entry cap", name)
     output = []
@@ -122,7 +126,10 @@ class DomainPolicy:
         for name in _BOOLEAN_FIELDS:
             _validate_bool(name, getattr(self, name))
         for name in _INTEGER_FIELDS:
-            _validate_int(name, getattr(self, name))
+            minimum = 0 if name == "max_findings" else 1
+            _validate_int(name, getattr(self, name), minimum=minimum)
+        if self.max_edit_distance > 10:
+            raise _invalid_policy("max_edit_distance cannot exceed the threat assessor bound", "max_edit_distance")
         if self.max_label_octets > 63:
             raise _invalid_policy("max_label_octets cannot exceed the RFC label length", "max_label_octets")
         if self.max_name_octets > 253:

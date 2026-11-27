@@ -109,20 +109,27 @@ def _validate_hyphens(label: str, offset: int, ace: bool = False) -> None:
 
 
 def _validate_label_characters(label: str, policy: DomainPolicy, offset: int) -> None:
+    previous_category = ""
     for index, character in enumerate(label):
         codepoint = ord(character)
+        category = unicodedata.category(character)
         if character == "-" or "a" <= character <= "z" or "0" <= character <= "9":
+            previous_category = category
             continue
         if character == "_" and policy.allow_underscore:
+            previous_category = category
             continue
         if codepoint < 0x80:
             raise _error(ERROR["INVALID_CHARACTER"], "label contains a character outside the LDH hostname set", offset + index, character=repr(character))
         if codepoint in (0x200C, 0x200D):
             if not policy.allow_contextual_joiners:
                 raise _error(ERROR["INVISIBLE_JOINER"], "label contains an invisible joiner", offset + index)
+            previous_category = category
             continue
-        category = unicodedata.category(character)
+        if category[0] == "M" and (index == 0 or previous_category[0] not in ("L", "M")):
+            raise _error(ERROR["INVALID_CHARACTER"], "combining mark does not follow a letter or another combining mark", offset + index, character="U+%04X" % codepoint, category=category)
         if category[0] in ("L", "M") or category == "Nd":
+            previous_category = category
             continue
         raise _error(ERROR["INVALID_CHARACTER"], "label contains a Unicode category forbidden by strict IDNA validation", offset + index, character="U+%04X" % codepoint, category=category)
 
@@ -156,10 +163,12 @@ def _convert_label(input_label: str, policy: DomainPolicy, offset: int) -> Tuple
         decoded = punycode_decode(payload, max_bytes=policy.max_input_bytes, max_length=policy.max_label_octets, strict=True)
         if all(ord(character) < 0x80 for character in decoded):
             raise _error(ERROR["PUNYCODE_ASCII"], "ACE label decodes to ASCII and is not a valid IDNA A-label", offset)
-        canonical_payload = punycode_encode(decoded, max_bytes=policy.max_input_bytes, max_code_points=policy.max_label_octets * 4)
+        unicode_label = _normalize_label_text(decoded, offset)
+        if unicode_label != decoded:
+            raise _error(ERROR["PUNYCODE_NONMINIMAL"], "ACE label does not decode to the canonical normalized lowercase IDNA form", offset)
+        canonical_payload = punycode_encode(unicode_label, max_bytes=policy.max_input_bytes, max_code_points=policy.max_label_octets * 4)
         if canonical_payload.lower() != payload.lower():
             raise _error(ERROR["PUNYCODE_NONMINIMAL"], "ACE label is not the canonical minimal punycode encoding", offset)
-        unicode_label = _normalize_label_text(decoded, offset)
         if unicode_label.startswith(_ACE_PREFIX):
             raise _error(ERROR["PUNYCODE_INVALID"], "ACE label decodes to another ACE prefix", offset)
         _validate_hyphens(unicode_label, offset)
@@ -263,34 +272,51 @@ def _parse_validated(original: str, policy: DomainPolicy) -> Dict[str, Any]:
     }
 
 
+def _allowlist_pattern_policy() -> DomainPolicy:
+    return STRICT_POLICY.replace(
+        block_ip_literals=False,
+        require_dns_hostname=False,
+        allow_numeric_tld=True,
+        min_labels=1,
+        allow_unicode_dot_normalization=False,
+        allow_trailing_dot=False,
+        block_mixed_script=False,
+        block_whole_script_confusable=False,
+        block_joiner_abuse=False,
+    )
+
+
+def _normalize_allowlist_pattern(pattern: str) -> str:
+    if type(pattern) is not str or not pattern:
+        raise _error(ERROR["ALLOWLIST_INVALID"], "allowlist entries must be non-empty strings")
+    if "*" in pattern and not (pattern.startswith("*.") and pattern.count("*") == 1):
+        raise _error(ERROR["ALLOWLIST_INVALID"], "allowlist wildcards must be a single leftmost star label")
+    if pattern.startswith("*."):
+        from .wildcard import validate_tls_wildcard_pattern
+
+        try:
+            return validate_tls_wildcard_pattern(pattern)
+        except DomainCageError as error:
+            raise _error(ERROR["ALLOWLIST_INVALID"], "allowlist wildcard is not a valid TLS wildcard pattern", 0, entry=pattern, cause=error.code)
+    if pattern.startswith("."):
+        suffix_text = pattern[1:]
+        prefix = "."
+    else:
+        suffix_text = pattern
+        prefix = ""
+    if not suffix_text or "*" in suffix_text:
+        raise _error(ERROR["ALLOWLIST_INVALID"], "allowlist entry has an invalid suffix")
+    try:
+        parsed = _parse_validated(suffix_text, _allowlist_pattern_policy())
+    except DomainCageError as error:
+        raise _error(ERROR["ALLOWLIST_INVALID"], "allowlist entry is not a valid hostname pattern", 0, entry=pattern, cause=error.code)
+    return prefix + parsed["ascii"]
+
+
 def _allowlist_match_or_raise(ascii_host: str, patterns: Tuple[str, ...]) -> bool:
     for pattern in patterns:
-        if type(pattern) is not str or not pattern:
-            raise _error(ERROR["ALLOWLIST_INVALID"], "allowlist entries must be non-empty strings")
-        if "*" in pattern and not (pattern.startswith("*.") and pattern.count("*") == 1):
-            raise _error(ERROR["ALLOWLIST_INVALID"], "allowlist wildcards must be a single leftmost star label")
-        yield_pattern = pattern
-        if pattern.startswith("*."):
-            yield_pattern = pattern[2:]
-        elif pattern.startswith("."):
-            yield_pattern = pattern[1:]
-        if not yield_pattern or "*" in yield_pattern:
-            raise _error(ERROR["ALLOWLIST_INVALID"], "allowlist entry has an invalid suffix")
-        try:
-            _parse_validated(yield_pattern, STRICT_POLICY.replace(
-                block_ip_literals=False,
-                require_dns_hostname=False,
-                allow_numeric_tld=True,
-                min_labels=1,
-                allow_unicode_dot_normalization=False,
-                allow_trailing_dot=False,
-                block_mixed_script=False,
-                block_whole_script_confusable=False,
-                block_joiner_abuse=False,
-            ))
-        except DomainCageError as error:
-            raise _error(ERROR["ALLOWLIST_INVALID"], "allowlist entry is not a valid hostname pattern", details={"entry": pattern, "cause": error.code})
-        if allowlist_pattern_match(ascii_host, pattern):
+        normalized_pattern = _normalize_allowlist_pattern(pattern)
+        if allowlist_pattern_match(ascii_host, normalized_pattern):
             return True
     return False
 

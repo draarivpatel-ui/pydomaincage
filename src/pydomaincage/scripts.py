@@ -41,6 +41,8 @@ def script_for_codepoint(codepoint: int) -> str:
     for script, ranges in SCRIPT_RANGES:
         if _in_ranges(codepoint, ranges):
             return script
+    if 0 <= codepoint <= 0x10FFFF and unicodedata.category(chr(codepoint)).startswith("L"):
+        return "Unknown"
     return "Common"
 
 
@@ -76,6 +78,9 @@ _CONFUSABLE_PAIRS = (
     ("۰", "0"), ("۱", "1"), ("۲", "2"), ("۳", "3"), ("۴", "4"), ("۵", "5"), ("۶", "6"), ("۷", "7"), ("۸", "8"), ("۹", "9"),
     ("0", "o"), ("1", "l"), ("3", "e"), ("4", "a"), ("5", "s"), ("7", "t"), ("8", "b"), ("9", "g"),
     ("０", "o"), ("１", "l"), ("３", "e"), ("４", "a"), ("５", "s"), ("７", "t"), ("８", "b"), ("９", "g"),
+    ("ɑ", "a"), ("ɛ", "e"), ("ɡ", "g"), ("ɩ", "i"), ("ı", "i"), ("ȷ", "j"), ("ɭ", "l"),
+    ("ɳ", "n"), ("ɵ", "o"), ("ʀ", "r"), ("ʈ", "t"), ("ʋ", "v"), ("ʌ", "v"), ("ƿ", "w"),
+    ("ʏ", "y"), ("ℓ", "l"), ("ς", "s"),
 )
 
 CONFUSABLE_MAP = {}
@@ -93,7 +98,11 @@ def confusable_skeleton(label: str, fold_digits: bool = True) -> str:
 
     if type(label) is not str:
         raise DomainCageError(ERROR["INVALID_INPUT"], "label must be a string")
-    if len(label.encode("utf-8", "surrogatepass")) > 512:
+    try:
+        encoded_length = len(label.encode("utf-8"))
+    except UnicodeEncodeError as error:
+        raise DomainCageError(ERROR["UNPAIRED_SURROGATE"], "label contains an unpaired surrogate", error.start)
+    if encoded_length > 512:
         raise DomainCageError(ERROR["INPUT_TOO_LARGE"], "label exceeds the skeleton input cap", details={"limit": 512})
     normalized = unicodedata.normalize("NFKC", label).casefold()
     decomposed = unicodedata.normalize("NFD", normalized)
@@ -142,35 +151,25 @@ def joiner_findings(label: str) -> Tuple[Finding, ...]:
     return tuple(findings)
 
 
-def _is_rtl_codepoint(codepoint: int) -> bool:
-    return (0x0590 <= codepoint <= 0x05FF) or (0x0600 <= codepoint <= 0x06FF) or (0x0750 <= codepoint <= 0x077F) or (0x08A0 <= codepoint <= 0x08FF)
-
-
-def _is_arabic_digit(codepoint: int) -> bool:
-    return (0x0660 <= codepoint <= 0x0669) or (0x06F0 <= codepoint <= 0x06F9)
-
-
 def validate_bidi_label(label: str) -> bool:
     """Apply a conservative subset of the RFC 5893 bidi label rules."""
 
     if type(label) is not str or not label:
         return False
-    points = [ord(character) for character in label]
-    has_rtl = any(_is_rtl_codepoint(codepoint) for codepoint in points)
+    directions = [unicodedata.bidirectional(character) for character in label]
+    has_rtl = any(direction in ("R", "AL") for direction in directions)
     if not has_rtl:
         return True
-    has_latin = any((0x41 <= cp <= 0x5A) or (0x61 <= cp <= 0x7A) or (0x00C0 <= cp <= 0x024F) for cp in points)
-    if has_latin:
+    if directions[0] not in ("R", "AL"):
         return False
-    first = points[0]
-    last = points[-1]
-    if not _is_rtl_codepoint(first):
+    if any(direction == "L" for direction in directions):
         return False
-    if not (_is_rtl_codepoint(last) or _is_arabic_digit(last) or 0x30 <= last <= 0x39):
+    end = len(directions) - 1
+    while end >= 0 and directions[end] == "NSM":
+        end -= 1
+    if end < 0 or directions[end] not in ("R", "AL", "EN", "AN"):
         return False
-    has_arabic_indic = any(0x0660 <= cp <= 0x0669 for cp in points)
-    has_extended_arabic_indic = any(0x06F0 <= cp <= 0x06F9 for cp in points)
-    if has_arabic_indic and has_extended_arabic_indic:
+    if "EN" in directions and "AN" in directions:
         return False
     return True
 

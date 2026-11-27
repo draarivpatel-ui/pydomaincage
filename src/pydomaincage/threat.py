@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import Any, Iterable, List, Optional, Tuple
 
+from ._input import collect_bounded
 from .domain import parse_domain
 from .errors import ERROR_CODES as ERROR
 from .errors import DomainCageError
@@ -90,7 +91,13 @@ def assess_threat(candidate: Any, protected_domains: Iterable[str], max_edit_dis
     if isinstance(protected_domains, str):
         protected_items = (protected_domains,)
     else:
-        protected_items = tuple(protected_domains)
+        try:
+            iterator = iter(protected_domains)
+        except TypeError:
+            raise DomainCageError(ERROR["INVALID_INPUT"], "protected domains must be a string or bounded iterable of strings")
+        protected_items, exceeded = collect_bounded(iterator, 1024)
+        if exceeded:
+            raise DomainCageError(ERROR["RESOURCE_LIMIT"], "protected domain list exceeds the assessment cap", details={"limit": 1024, "actual": "more than 1024"})
     if len(protected_items) > 1024:
         raise DomainCageError(ERROR["RESOURCE_LIMIT"], "protected domain list exceeds the assessment cap")
     if type(max_edit_distance) is not int or max_edit_distance < 0 or max_edit_distance > 10:

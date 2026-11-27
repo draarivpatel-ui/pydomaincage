@@ -91,8 +91,8 @@ def deep_freeze(value: Any, active: Set[int] = None) -> Any:
 
     if value is None or isinstance(value, (str, bytes, int, float, bool, type(None))):
         return value
-    if isinstance(value, MappingProxyType):
-        return value
+    if isinstance(value, (bytearray, memoryview)):
+        return bytes(value)
     if active is None:
         active = set()
     identity = id(value)
@@ -115,8 +115,8 @@ def deep_freeze(value: Any, active: Set[int] = None) -> Any:
         try:
             copied = {}
             for key, item in value.items():
-                copied[key] = deep_freeze(item, active)
+                copied[deep_freeze(key, active)] = deep_freeze(item, active)
             return MappingProxyType(copied)
         finally:
             active.discard(identity)
-    return value
+    raise TypeError("unsupported mutable or opaque object cannot be frozen safely")

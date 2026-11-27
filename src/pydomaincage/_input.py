@@ -16,6 +16,17 @@ def reject_surrogates(text: str) -> None:
             raise DomainCageError(ERROR["INVALID_UNICODE"], "input contains a value outside Unicode", index)
 
 
+def collect_bounded(value: Any, limit: int) -> tuple:
+    """Collect at most limit items and report whether the iterable exceeded it."""
+
+    items = []
+    for item in value:
+        if len(items) >= limit:
+            return tuple(items), True
+        items.append(item)
+    return tuple(items), False
+
+
 def coerce_text(value: Any, max_bytes: int, what: str = "input") -> str:
     """Return text after enforcing byte bounds before any copy or decode."""
 
@@ -32,6 +43,10 @@ def coerce_text(value: Any, max_bytes: int, what: str = "input") -> str:
         return value
     if isinstance(value, (bytes, bytearray, memoryview)):
         if isinstance(value, memoryview):
+            if value.itemsize != 1 or value.format not in ("B", "b", "c"):
+                raise DomainCageError(ERROR["INVALID_INPUT"], what + " memoryview must use a one-byte element format")
+            if not value.c_contiguous:
+                raise DomainCageError(ERROR["INVALID_INPUT"], what + " memoryview must be C-contiguous before copying")
             byte_length = value.nbytes
         else:
             byte_length = len(value)

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any, Iterable, List, Optional, Tuple
 
-from ._input import coerce_text
+from ._input import coerce_text, collect_bounded
 from .domain import parse_domain
 from .errors import ERROR_CODES as ERROR
 from .errors import DomainCageError
@@ -51,7 +51,7 @@ def _parse_port(port_text: Optional[str], offset: int) -> Optional[int]:
     return value
 
 
-def _split_host_port(text: str) -> Tuple[str, Optional[str], int]:
+def _split_host_port(text: str) -> Tuple[str, Optional[str], int, bool]:
     if text.startswith("["):
         closing = text.find("]")
         if closing < 0:
@@ -59,26 +59,30 @@ def _split_host_port(text: str) -> Tuple[str, Optional[str], int]:
         host = text[:closing + 1]
         remainder = text[closing + 1:]
         if remainder == "":
-            return host, None, len(text)
+            return host, None, len(text), True
         if not remainder.startswith(":"):
             raise _header_error(ERROR["INVALID_CHARACTER"], "unexpected material follows a bracketed host", closing + 1)
-        return host, remainder[1:], closing + 2
+        return host, remainder[1:], closing + 2, True
     colon_count = text.count(":")
     if colon_count == 0:
-        return text, None, len(text)
+        return text, None, len(text), False
     if colon_count == 1:
         host, port = text.rsplit(":", 1)
-        return host, port, len(host) + 1
-    return text, None, len(text)
+        return host, port, len(host) + 1, False
+    return text, None, len(text), False
 
 
 def _coerce_sequence(value: Any, policy: DomainPolicy) -> Tuple[str, ...]:
     if isinstance(value, (str, bytes, bytearray, memoryview)):
         return (coerce_text(value, policy.max_input_bytes, "Host header"),)
     if isinstance(value, Iterable):
-        raw_items = tuple(value)
-        if len(raw_items) > 16:
-            raise _header_error(ERROR["RESOURCE_LIMIT"], "too many Host header values", 0, limit=16, actual=len(raw_items))
+        try:
+            iterator = iter(value)
+        except TypeError:
+            raise _header_error(ERROR["INVALID_INPUT"], "Host header input must be text, bytes, or a bounded sequence")
+        raw_items, exceeded = collect_bounded(iterator, 16)
+        if exceeded:
+            raise _header_error(ERROR["RESOURCE_LIMIT"], "too many Host header values", 0, limit=16, actual="more than 16")
         return tuple(coerce_text(item, policy.max_input_bytes, "Host header") for item in raw_items)
     raise _header_error(ERROR["INVALID_INPUT"], "Host header input must be text, bytes, or a bounded sequence")
 
@@ -106,14 +110,16 @@ def audit_host_header(value: Any, policy: Any = None, allowlist: Any = None) -> 
     port = None
     normalized_host = None
     try:
-        host, port_text, port_offset = _split_host_port(text)
+        host, port_text, port_offset, bracketed = _split_host_port(text)
         port = _parse_port(port_text, port_offset)
         if host == "":
             raise _header_error(ERROR["EMPTY_DOMAIN"], "Host header host is empty", 0)
+        if not bracketed and host.count(":") > 1:
+            raise _header_error(ERROR["INVALID_IP_LITERAL"], "IPv6 literals in a Host header must be enclosed in brackets", 0)
         domain_result = parse_domain(host, resolved)
         findings.extend(domain_result.findings)
         if domain_result.ok and domain_result.ascii is not None:
-            normalized_host = domain_result.ascii
+            normalized_host = "[" + domain_result.ascii + "]" if bracketed and domain_result.ip_literal else domain_result.ascii
             effective_allowlist = resolved.allowlist if allowlist is None else allowlist
             if effective_allowlist:
                 try:
