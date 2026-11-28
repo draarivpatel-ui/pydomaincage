@@ -122,6 +122,39 @@ class WildcardExplicitTests(DomainCageTestCase):
         with self.assertRaises(DomainCageError):
             match_tls_wildcard("*.python.org", "bad..python.org")
 
+    def test_multi_tenant_public_suffix_wildcards_rejected(self):
+        suffixes = (
+            "github.io",
+            "appspot.com",
+            "vercel.app",
+            "pages.dev",
+            "workers.dev",
+            "netlify.app",
+            "herokuapp.com",
+        )
+        for suffix in suffixes:
+            with self.subTest(suffix=suffix):
+                with self.assertRaises(DomainCageError) as caught:
+                    validate_tls_wildcard_pattern("*." + suffix)
+                self.assertEqual(caught.exception.code, "PYDOMAINCAGE_PUBLIC_SUFFIX_WILDCARD")
+
+    def test_psl_wildcard_rule_parent_rejected(self):
+        with self.assertRaises(DomainCageError) as caught:
+            validate_tls_wildcard_pattern("*.instance.compute.amazonaws.com")
+        self.assertEqual(caught.exception.code, "PYDOMAINCAGE_PUBLIC_SUFFIX_WILDCARD")
+
+    def test_psl_exception_rule_parent_can_be_a_tenant_root(self):
+        self.assertEqual(validate_tls_wildcard_pattern("*.city.kawasaki.jp"), "*.city.kawasaki.jp")
+
+    def test_multi_tenant_customer_root_wildcard_accepted(self):
+        self.assertEqual(validate_tls_wildcard_pattern("*.example.github.io"), "*.example.github.io")
+
+    def test_public_suffix_snapshot_metadata_exposed(self):
+        import pydomaincage as package
+
+        self.assertRegex(package.PUBLIC_SUFFIX_SNAPSHOT_VERSION, r"^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}_UTC$")
+        self.assertRegex(package.PUBLIC_SUFFIX_SNAPSHOT_COMMIT, r"^[0-9a-f]{40}$")
+
 
 ALLOWLIST_TRUE_CASES = [
     ("python.org", ("python.org",)),

@@ -246,6 +246,12 @@ class HygieneTests(unittest.TestCase):
             text = handle.read()
         self.assertIn("dependencies = []", text)
 
+    def test_license_expression_covers_embedded_public_suffix_data(self):
+        with open(os.path.join(ROOT, "pyproject.toml"), "r", encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertIn('license = "MIT AND MPL-2.0"', text)
+        self.assertIn('license-files = ["LICENSE", "PSL-MPL-2.0.txt"]', text)
+
     def test_no_tests_inside_package(self):
         package = os.path.join(ROOT, "src", "pydomaincage")
         for base, dirs, files in os.walk(package):
@@ -292,7 +298,7 @@ class HygieneTests(unittest.TestCase):
         self.assertIn("python3 scripts/check_dist.py dist", text)
 
     def test_required_documents_exist(self):
-        for name in ("README.md", "CONTRIBUTING.md", "SECURITY.md", "CHANGELOG.md", "LICENSE", "MANIFEST.in"):
+        for name in ("README.md", "CONTRIBUTING.md", "SECURITY.md", "CHANGELOG.md", "LICENSE", "PSL-MPL-2.0.txt", "MANIFEST.in"):
             self.assertTrue(os.path.exists(os.path.join(ROOT, name)), name)
 
     def test_examples_exist(self):

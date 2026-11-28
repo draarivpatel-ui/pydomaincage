@@ -8,8 +8,8 @@ version = "1.0.0"
 description = "Zero-dependency hostname, IDNA, homograph, TLS SNI, wildcard, and HTTP Host header security firewall"
 readme = "README.md"
 requires-python = ">=3.9"
-license = "MIT"
-license-files = ["LICENSE"]
+license = "MIT AND MPL-2.0"
+license-files = ["LICENSE", "PSL-MPL-2.0.txt"]
 authors = [{ name = "draarivpatel-ui contributors" }]
 keywords = [
     "cwe-20",
@@ -64,4 +64,4 @@ include = ["pydomaincage*"]
 exclude = ["tests*"]
 
 [tool.setuptools.package-data]
-pydomaincage = ["py.typed"]
+pydomaincage = ["py.typed", "public_suffixes.dat"]

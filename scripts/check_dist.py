@@ -18,6 +18,8 @@ def _check_wheel(path: Path, errors: List[str]) -> None:
         names = archive.namelist()
         if "pydomaincage/py.typed" not in names:
             _fail(errors, "wheel is missing pydomaincage/py.typed")
+        if "pydomaincage/public_suffixes.dat" not in names:
+            _fail(errors, "wheel is missing pydomaincage/public_suffixes.dat")
         if not any(name.startswith("pydomaincage/") and name.endswith("__init__.py") for name in names):
             _fail(errors, "wheel is missing the pydomaincage package")
         for name in names:
@@ -50,6 +52,8 @@ def _check_sdist(path: Path, errors: List[str]) -> None:
         names = archive.getnames()
         if not any(name.endswith("/pydomaincage/py.typed") or name.endswith("/src/pydomaincage/py.typed") for name in names):
             _fail(errors, "sdist is missing pydomaincage/py.typed")
+        if not any(name.endswith("/pydomaincage/public_suffixes.dat") or name.endswith("/src/pydomaincage/public_suffixes.dat") for name in names):
+            _fail(errors, "sdist is missing pydomaincage/public_suffixes.dat")
         if not any(name.endswith("/pyproject.toml") for name in names):
             _fail(errors, "sdist is missing pyproject.toml")
         if not any(name.endswith("/src/pydomaincage/__init__.py") for name in names):

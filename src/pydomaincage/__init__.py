@@ -1,6 +1,7 @@
 """Zero-dependency hostname, IDNA, homograph, wildcard, SNI, and Host header firewall."""
 from __future__ import annotations
 
+from ._public_suffix import PUBLIC_SUFFIX_SNAPSHOT_COMMIT, PUBLIC_SUFFIX_SNAPSHOT_SOURCE, PUBLIC_SUFFIX_SNAPSHOT_VERSION
 from .domain import normalize_domain, parse_domain, to_ascii, to_unicode, validate_sni_hostname
 from .errors import ERROR_CODES, PYDOMAINCAGE_ERROR_CODES, DomainCageError
 from .host_header import audit_host_header
@@ -19,6 +20,9 @@ __version__ = PYDOMAINCAGE_VERSION
 
 __all__ = (
     "PYDOMAINCAGE_VERSION",
+    "PUBLIC_SUFFIX_SNAPSHOT_VERSION",
+    "PUBLIC_SUFFIX_SNAPSHOT_COMMIT",
+    "PUBLIC_SUFFIX_SNAPSHOT_SOURCE",
     "PYDOMAINCAGE_ERROR_CODES",
     "ERROR_CODES",
     "DomainCageError",

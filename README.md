@@ -202,10 +202,16 @@ wildcards such as `f*.python.org`, wildcards on single-label or public-suffix
 parents such as `*.com` and `*.co.uk`, nested wildcards, and IDNA partial
 wildcard forms are rejected.
 
-The public-suffix heuristic is a conservative embedded snapshot for common
-multi-part suffixes and common country-code second-level patterns. It is not a
-replacement for a current Public Suffix List in applications that already
-maintain one.
+Public-suffix decisions use a complete ASCII snapshot of the Public Suffix
+List, including ICANN and private multi-tenant rules plus wildcard and
+exception rule semantics. The embedded snapshot is version
+`2026-11-28_07-14-22_UTC` at upstream commit
+`a2d308560551fc115bc1ffcac4f68992748012c4`. The version, commit, and source URL
+are exposed as `PUBLIC_SUFFIX_SNAPSHOT_VERSION`,
+`PUBLIC_SUFFIX_SNAPSHOT_COMMIT`, and `PUBLIC_SUFFIX_SNAPSHOT_SOURCE`. Snapshot
+data is distributed with the package and is licensed under the Mozilla Public
+License 2.0, with the license text in `PSL-MPL-2.0.txt`. Update the data file
+and these metadata constants together when refreshing the snapshot.
 
 ## HTTP Host and authority firewall
 

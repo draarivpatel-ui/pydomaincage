@@ -8,6 +8,7 @@ from .domain import normalize_domain
 from .errors import ERROR_CODES as ERROR
 from .errors import DomainCageError
 from .policy import STRICT_POLICY, resolve_policy
+from ._public_suffix import is_public_suffix
 from .suffix import allowlist_pattern_match, one_label_wildcard_match
 
 _WILDCARD_MAX_BYTES = 1024
@@ -27,40 +28,8 @@ def _match_policy(policy: Any = None):
     )
 
 
-_COMMON_CCTLD_SECOND_LEVELS = frozenset({
-    "ac", "co", "com", "edu", "go", "gov", "mil", "ne", "net", "nic", "or", "org",
-})
-
-_KNOWN_PUBLIC_SUFFIXES = frozenset({
-    "co.uk", "org.uk", "ac.uk", "gov.uk", "net.uk", "sch.uk",
-    "com.au", "net.au", "org.au", "edu.au", "gov.au",
-    "co.nz", "org.nz", "net.nz", "ac.nz", "govt.nz",
-    "co.jp", "or.jp", "ne.jp", "ac.jp", "go.jp",
-    "com.br", "net.br", "org.br", "gov.br",
-    "com.cn", "net.cn", "org.cn", "gov.cn", "edu.cn",
-    "co.in", "net.in", "org.in", "gov.in", "ac.in",
-    "co.kr", "or.kr", "ne.kr", "go.kr", "ac.kr",
-    "com.mx", "org.mx", "gob.mx", "edu.mx",
-    "com.sg", "net.sg", "org.sg", "gov.sg", "edu.sg",
-    "co.za", "org.za", "net.za", "gov.za", "ac.za",
-    "com.hk", "org.hk", "net.hk", "gov.hk", "edu.hk",
-    "com.tw", "org.tw", "net.tw", "gov.tw", "edu.tw",
-})
-
-
 def _normalize_for_match(value: Any, policy: Any = None) -> str:
     return normalize_domain(value, _match_policy(policy))
-
-
-def _is_public_suffix_parent(parent: str) -> bool:
-    labels = parent.split(".")
-    if len(labels) < 2:
-        return True
-    if parent in _KNOWN_PUBLIC_SUFFIXES:
-        return True
-    if len(labels) == 2 and len(labels[-1]) == 2 and labels[0] in _COMMON_CCTLD_SECOND_LEVELS:
-        return True
-    return False
 
 
 def validate_tls_wildcard_pattern(pattern: Any, policy: Any = None) -> str:
@@ -88,7 +57,7 @@ def validate_tls_wildcard_pattern(pattern: Any, policy: Any = None) -> str:
     parent_labels = parent.split(".")
     if len(parent_labels) < 2:
         raise DomainCageError(ERROR["PUBLIC_SUFFIX_WILDCARD"], "wildcards on single-label or top-level namespaces are forbidden")
-    if _is_public_suffix_parent(parent):
+    if is_public_suffix(parent):
         raise DomainCageError(ERROR["PUBLIC_SUFFIX_WILDCARD"], "wildcards on public suffixes are forbidden")
     return "*." + parent
 
